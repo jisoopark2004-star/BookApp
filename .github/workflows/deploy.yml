@@ -1,0 +1,62 @@
+# Автоматическая сборка и публикация приложения на GitHub Pages.
+# Запускается при каждом изменении в ветке main.
+name: Deploy BookApp to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Установка зависимостей
+        run: npm install
+
+      # Страница будет жить по адресу https://<логин>.github.io/<имя-репозитория>/
+      # поэтому прописываем имя репозитория как базовый путь
+      - name: Настройка пути для GitHub Pages
+        run: |
+          node -e "
+          const fs=require('fs');
+          const a=JSON.parse(fs.readFileSync('app.json','utf8'));
+          a.expo.experiments={baseUrl:'/'+process.env.GITHUB_REPOSITORY.split('/')[1]};
+          fs.writeFileSync('app.json',JSON.stringify(a,null,2));
+          "
+
+      - name: Сборка веб-версии
+        run: npx expo export --platform web
+
+      # Чтобы обновление страницы не давало ошибку 404
+      - name: Копия index.html как 404.html
+        run: cp dist/index.html dist/404.html
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
